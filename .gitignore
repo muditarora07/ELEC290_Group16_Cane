@@ -1,0 +1,14 @@
+# Secrets: never commit passwords or keys
+secrets.h
+*.env
+
+# Build output
+build/
+*.elf
+*.hex
+*.bin
+*.map
+
+# Editor / OS junk
+.vscode/
+Thumbs.db
