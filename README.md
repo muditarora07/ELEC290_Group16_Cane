@@ -2,7 +2,8 @@
 Team 16 - smart walking cane (ELEC 290, Queen's).
 
 ## Hardware
-- Arduino UNO R4 WiFi
+- Pi starter kit
+  
 
 ## Layout
 - `firmware/` - Arduino sketches (folder name must match the .ino name)
