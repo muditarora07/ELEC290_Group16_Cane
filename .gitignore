@@ -12,3 +12,6 @@ build/
 # Editor / OS junk
 .vscode/
 Thumbs.db
+
+# Pi config with Telegram token, chat IDs, Wi-Fi
+config/cane.toml
