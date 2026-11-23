@@ -10,6 +10,8 @@ include_directories(src)
 # Hardware code needs Linux i2c-dev, so the app only builds on the Pi (or any Linux box).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(smartcane src/main.cpp src/drivers/imu_mpu6050.cpp)
+  add_executable(imu_logger tools/imu_logger.cpp src/drivers/imu_mpu6050.cpp)
+  add_executable(cam_check tools/cam_check.cpp)
 endif()
 
 enable_testing()

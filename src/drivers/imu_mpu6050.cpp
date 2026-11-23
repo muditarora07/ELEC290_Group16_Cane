@@ -37,7 +37,7 @@ bool Mpu6050::init() {
     }
     uint8_t who = 0;
     if (!read_regs(REG_WHO_AM_I, &who, 1)) return false;
-    std::printf("imu: WHO_AM_I=0x%02X\n", who);  // 0x68 on genuine parts; some clones differ
+    std::fprintf(stderr, "imu: WHO_AM_I=0x%02X\n", who);  // 0x68 on genuine parts; some clones differ. stderr keeps CSV output clean
 
     return write_reg(REG_PWR_MGMT_1, 0x01)      // wake, PLL on gyro X clock
         && write_reg(REG_CONFIG, 0x03)          // DLPF ~44 Hz, gives 1 kHz internal rate
