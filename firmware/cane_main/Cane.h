@@ -1,10 +1,16 @@
+#ifndef CANE_H
+#define CANE_H
+
 #include <stdio.h>
 #include <stdint.h>
 #include <chrono>
 #include <iostream>
 #include "IMU.h"
+#include "Averages.h"
+
 
 #define EVALUATION_PERIOD_TIMEOUT 1000
+
 
 typedef enum {
     INITIILIZATION,
@@ -21,5 +27,6 @@ typedef enum {
 typedef struct {
     IMU_Data IMU;
     system_state state;
+    Averages averages;
 } System;
-
+#endif
