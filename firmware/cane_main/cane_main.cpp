@@ -3,9 +3,6 @@
 
 System system; //the current state of the system
 
-uint32_t num_of_inputs = 0; // to find the averages
-int data_point_num = 0; // To make sure every 5 is going in
-
 uint64_t millis() { 
     static auto start = std::chrono::steady_clock::now(); //steady clock is monotonic (referenced from a set point in time)
     auto now = std::chrono::steady_clock::now(); //each subsequent call retrieves the now time
@@ -37,8 +34,7 @@ int main_runtime() {
   uint64_t evaluation_timeout_begin_timestamp = millis();
 
   while(system.state = EVALUATION_PERIOD) {
-
-    
+    IMU_retreive_data();
 
     if ((millis() - evaluation_timeout_begin_timestamp) > evaluation_timeout) {
       system.state = NORMAL_WALKING;
