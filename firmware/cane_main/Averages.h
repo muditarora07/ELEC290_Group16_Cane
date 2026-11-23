@@ -7,6 +7,9 @@
 
 extern System system;
 
+int accumalate_avg();
+int averages_calc();
+
 #define AVERAGE_DATA_TIMEOUT 5
 
 typedef struct {
@@ -16,5 +19,6 @@ typedef struct {
     Vector acceleration;
     float accel_magnitude;
 } Averages;
+
 
 #endif  // AVERAGES_H

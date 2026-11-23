@@ -10,15 +10,13 @@ uint32_t num_data_points = 0;
 int data_point_reseted = 0; //this int just resets every 5 so it takes every 5 data points
 
 int accumalate_avg(){
-    IMU_retreive_data();
-    IMU_filter_data();
     data_point_reseted++;
     
     float accel_x_sqr = system.IMU.acceleration_filtered.x * system.IMU.acceleration_filtered.x;
     float accel_y_sqr = system.IMU.acceleration_filtered.y * system.IMU.acceleration_filtered.y;
     float accel_z_sqr = system.IMU.acceleration_filtered.z * system.IMU.acceleration_filtered.z;
 
-    test_accel = sqrt(accel_x_sqr + accel_y_sqr + accel_z_sqr);
+    test_accel = sqrtf(accel_x_sqr + accel_y_sqr + accel_z_sqr);
 
     if (test_accel > max_accel){
         max_accel = test_accel;
@@ -35,6 +33,5 @@ int accumalate_avg(){
 
 int averages_calc(){ // call this as soon as System.state gets set to Normal walking or right before to set the averages
     system.averages.pitch = sum_pitch/num_data_points;
-    system.averages.roll = sum_roll/num_data_points;
-    
+    system.averages.roll = sum_roll/num_data_points;   
 }
