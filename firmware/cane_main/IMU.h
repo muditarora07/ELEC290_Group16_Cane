@@ -3,6 +3,18 @@ void IMU_retreive_data (void);
 void IMU_filter_data (void);
 int IMU_detect_fall (void);
 
+/* Accelerometer ranges */
+#define ACCEL_RANGE_2G   0x00
+#define ACCEL_RANGE_4G   0x08
+#define ACCEL_RANGE_8G   0x10
+#define ACCEL_RANGE_16G  0x18
+
+/* Gyroscope ranges */
+#define GYRO_RANGE_250   0x00
+#define GYRO_RANGE_500   0x08
+#define GYRO_RANGE_1000  0x10
+#define GYRO_RANGE_2000  0x18
+
 typedef struct {
     float x;
     float y;
