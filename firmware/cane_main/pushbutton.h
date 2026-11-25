@@ -1,14 +1,18 @@
 #include <stdbool.h>
 #include <pigpio.h>
 #include <wiringPi.h>
+#include <stdio.h>
 
 #define DEBOUNCE_MS 50
 #define LONG_MS 3000
 #define INTERVAL_MS 400
 
-#define NO_PRESS 0
-#define ONE_PRESS 1
-#define HOLD_PRESS 2
-#define TRIPLE_PRESS 3
+typedef enum {
+    NO_PRESS,
+    ONE_PRESS,
+    HOLD_PRESS,
+    TRIPLE_PRESS,
+} button_state;
+
 
 int checkButton(int pin);
