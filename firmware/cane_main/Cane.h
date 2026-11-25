@@ -7,10 +7,9 @@
 #include <iostream>
 #include "IMU.h"
 #include "Averages.h"
-
+#include "pushbutton.h"
 
 #define EVALUATION_PERIOD_TIMEOUT 1000
-
 
 typedef enum {
     INITIILIZATION,
@@ -28,5 +27,6 @@ typedef struct {
     IMU_Data IMU;
     system_state state;
     Averages averages;
+    button_state button;
 } System;
 #endif
