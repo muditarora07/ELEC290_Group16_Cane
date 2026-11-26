@@ -4,7 +4,11 @@
 #include <sys/ioctl.h>
 #include <linux/i2c-dev.h>
 #include <unistd.h> // for delaying usleep(micro)
-
+#define FILTER_SIZE 5
+static IMU_Readings Ring_Buffer[FILTER_SIZE];
+static int next_slot = 0; //Tracks which index to write (0 through 4)
+static int count = 0; // counts the measurements to divide and get the average
+static IMU_Readings filtered;
 static int fd = -1;
 int IMU_init(void) {
 
@@ -85,12 +89,41 @@ int IMU_init(void) {
     return fd;
 }
 
-void IMU_filter_data(void) {
-
-
-
-
+void IMU_filter_data(IMU_Readings reading) { //This function assumes that "reading" arrive with 6 numbers in it
     
+    Ring_Buffer[next_slot] = reading;
+    next_slot++;
+    //puts each reading struct in the ring buffer slots
+
+    // Once it is full, we want to reset it
+    if(next_slot == FILTER_SIZE){
+        next_slot = 0;
+    }
+
+    if(count < FILTER_SIZE){
+        count++;
+    }
+    
+    IMU_Reading sum = {0}; //Single Struct where all the values are added
+    //Add all the values in the struct
+    for(int i = 0; i<count ; i++){
+        sum.ax = sum.ax + Ring_Buffer[i].ax;
+        sum.ay = sum.ay + Ring_Buffer[i].ay;
+        sum.az = sum.az + Ring_Buffer[i].az;
+
+        sum.gx = sum.gx + Ring_Buffer[i].gx;
+        sum.gy = sum.gy + Ring_Buffer[i].gy;
+        sum.gz = sum.gz + Ring_Buffer[i].gz;
+    }
+
+    //Take the average of the values inside the struct
+    filtered.ax = sum.ax / count;
+    filtered.ay = sum.ay/ count;
+    filtered.az = sum.az / count;
+
+    filtered.gx = sum.gx / count;
+    filtered.gy = sum.gy / count;
+    filtered.gz = sum.gz / count;
 }
 
 void IMU_retreive_data(void) {

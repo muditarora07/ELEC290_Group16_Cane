@@ -1,6 +1,5 @@
 int IMU_init (void);
 void IMU_retreive_data (void);
-void IMU_filter_data (void);
 int IMU_detect_fall (void);
 
 /* Accelerometer ranges */
@@ -31,3 +30,11 @@ typedef struct {
     float filtered_yaw;
     Vector acceleration_filtered;
  } IMU_Data;
+
+
+ typedef struct{
+    float ax, ay, az; //Acceleration in m/s^2
+    float gx, gy, gz;//rotation in degrees / seconds
+ }IMU_Readings;
+void IMU_filter_data ((IMU_Readings reading);
+
