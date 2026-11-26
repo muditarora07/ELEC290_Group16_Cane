@@ -8,6 +8,9 @@
 #include "IMU.h"
 #include "Averages.h"
 #include "pushbutton.h"
+#include "Stationary_check.h"
+#include "Fall_check.h"
+#include "impact_switch.h"
 
 #define EVALUATION_PERIOD_TIMEOUT 1000
 
