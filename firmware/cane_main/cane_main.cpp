@@ -45,9 +45,25 @@ int main_runtime() {
   }
 
   while(1) {
+    if(system.state == NORMAL_WALKING){
+      stationary_Check();
+      Fall_test();
+    }
+    else if(system.state == STATIONARY){
+      stationary_Check();
+    }
+    else if (system.state == MID_FALL){
+      check_impact();
+    }
+    else if (system.state == IMPACT){
 
+    }
+    else if (system.state == EMERGENCY){
 
+    }
+    else if (system.state == EMERGENCY_TIMEOUT){
 
+    }
   }
 
 }
