@@ -34,4 +34,5 @@ int accumalate_avg(){
 int averages_calc(){ // call this as soon as System.state gets set to Normal walking or right before to set the averages
     system.averages.pitch = sum_pitch/num_data_points;
     system.averages.roll = sum_roll/num_data_points;   
+    system.averages.accel_magnitude = max_accel; 
 }
