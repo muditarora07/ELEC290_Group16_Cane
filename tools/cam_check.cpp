@@ -1,5 +1,5 @@
 // ArduCAM Mini 2MP bring-up check: reads the OV2640 chip ID over I2C and tests the SPI link.
-// It never captures an image (CLAUDE.md D-12). Usage: ./build/cam_check
+// It never captures an image (CLAUDE.md D-12). Usage: ./build/cam_check [spi_hz], e.g. ./build/cam_check 1000000
 #include <fcntl.h>
 #include <linux/i2c-dev.h>
 #include <linux/spi/spidev.h>
@@ -8,12 +8,13 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 namespace {
 
 constexpr uint8_t OV2640_ADDR = 0x30;
 constexpr uint8_t ARDUCHIP_TEST1 = 0x00;  // scratch register on the ArduCAM's SPI chip
-constexpr uint32_t SPI_HZ = 4000000;      // well under the 8 MHz limit in CLAUDE.md 3
+uint32_t spi_hz = 4000000;  // default, well under the 8 MHz limit in CLAUDE.md 3; override with argv[1]
 
 // OV2640 uses SCCB, which dislikes repeated-start reads, so write the register and read it as two transfers.
 bool sccb_read(int fd, uint8_t reg, uint8_t& val) {
@@ -47,7 +48,7 @@ int spi_xfer(int fd, uint8_t b0, uint8_t b1) {
     t.tx_buf = reinterpret_cast<uintptr_t>(tx);
     t.rx_buf = reinterpret_cast<uintptr_t>(rx);
     t.len = 2;
-    t.speed_hz = SPI_HZ;
+    t.speed_hz = spi_hz;
     t.bits_per_word = 8;
     return ioctl(fd, SPI_IOC_MESSAGE(1), &t) < 0 ? -1 : rx[1];
 }
@@ -60,24 +61,25 @@ bool check_spi() {
         if (fd >= 0) close(fd);
         return false;
     }
-    const uint8_t patterns[] = {0x55, 0xAA, 0x00, 0xFF, 0x3C, 0xC3};
-    int passed = 0;
-    for (uint8_t p : patterns) {
-        spi_xfer(fd, ARDUCHIP_TEST1 | 0x80, p);  // bit 7 set = write
+    // Every byte value, so marginal wiring shows up as a failure count rather than a lucky pass.
+    const int total = 256;
+    int passed = 0, shown = 0;
+    for (int p = 0; p < total; ++p) {
+        spi_xfer(fd, ARDUCHIP_TEST1 | 0x80, static_cast<uint8_t>(p));  // bit 7 set = write
         int got = spi_xfer(fd, ARDUCHIP_TEST1, 0x00);
         if (got == p) ++passed;
-        else std::printf("SPI: wrote 0x%02X, read back 0x%02X\n", p, got < 0 ? 0 : got);
+        else if (shown++ < 5) std::printf("SPI: wrote 0x%02X, read back 0x%02X\n", p, got < 0 ? 0 : got);
     }
     close(fd);
-    const int total = sizeof(patterns);
-    std::printf("SPI: %d/%d test writes read back -> %s\n", passed, total,
+    std::printf("SPI @ %u Hz: %d/%d test writes read back -> %s\n", spi_hz, passed, total,
                 passed == total ? "PASS" : "FAIL (check CS/MOSI/MISO/SCK wiring)");
     return passed == total;
 }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1) spi_hz = static_cast<uint32_t>(std::strtoul(argv[1], nullptr, 10));
     bool i2c_ok = check_i2c();
     bool spi_ok = check_spi();
     std::printf("%s\n", i2c_ok && spi_ok ? "Camera link OK" : "Camera link has problems, see above");

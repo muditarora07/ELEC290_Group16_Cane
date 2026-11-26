@@ -15,3 +15,7 @@ Thumbs.db
 
 # Pi config with Telegram token, chat IDs, Wi-Fi
 config/cane.toml
+
+# Camera test pictures (D-12): never commit
+*.jpg
+*.jpeg
