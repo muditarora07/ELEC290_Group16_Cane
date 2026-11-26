@@ -26,7 +26,7 @@ It does not do navigation, GPS, or emergency-services calls, and it is not a med
 | D-5 | **Detection priority:** ① People → ② generic obstacles → ③ stairs / curbs / crosswalks | ① is required for the demo. ② and ③ are stretch goals |
 | D-6 | **Fall detection:** IMU impact + stillness confirms a fall (EDR-4) | GY-521 / MPU-6050 |
 | D-7 | **Cancel window:** **15 s**. **3 presses** of one large tactile button, counted anywhere in the window, cancel the alert | Button is in hand. Works with gloves or limited dexterity |
-| D-8 | **User alerts:** **passive buzzer** driven by PWM through an NPN transistor (EDR-5) | No vibration motor |
+| D-8 | **User alerts:** **passive buzzer** driven by PWM through an NPN transistor (EDR-5) | No vibration motor. As built (Nov 25, 2026): a 3-pin buzzer module with its own transistor, see §3 |
 | D-9 | **Contact alert:** Pi on-board Wi-Fi → user's phone hotspot → **Telegram Bot API** (HTTPS) | Replaces "SMS" in RTM-11 |
 | D-10 | **Power:** certified USB-C power bank, ≥10,000 mAh, 5 V / 3 A (EDR-6) | No ADC, so battery state comes from a run-time counter plus the under-voltage flag |
 | D-11 | **Fault monitor:** every subsystem checked ≥1×/s. Fault tone within 2 s. Working parts keep running (EDR-9) | |
@@ -40,13 +40,13 @@ It does not do navigation, GPS, or emergency-services calls, and it is not a med
 
 | Part | Bus | Pi pins (BCM / physical) | Address / notes |
 |---|---|---|---|
-| ArduCAM Mini 2MP | SPI0 (data) + I2C1 (sensor config) | MOSI GPIO10/19, MISO GPIO9/21, SCLK GPIO11/23, CS = CE0 GPIO8/24. SDA GPIO2/3, SCL GPIO3/5 | OV2640 at I2C **0x30**. 5 V, ~70 mA. SPI ≤ 8 MHz to start |
-| GY-521 (MPU-6050) | I2C1 (shared) | SDA GPIO2/3, SCL GPIO3/5 | **0x68** (AD0 low). Check the breakout pull-ups go to 3.3 V |
-| Passive buzzer | Hardware PWM0 | GPIO18 / pin 12 → 1 kΩ → NPN base. Buzzer on the 5 V rail | Add a flyback diode if the buzzer is magnetic |
-| Cancel button | GPIO input | GPIO17 / pin 11 to GND, internal pull-up | Debounce in software (~30 ms) |
+| ArduCAM Mini 2MP | SPI0 (data) + I2C1 (sensor config) | MOSI GPIO10/19, MISO GPIO9/21, SCLK GPIO11/23, CS = CE0 GPIO8/24. SDA GPIO2/3, SCL GPIO3/5. VCC pin 17 (3.3 V), GND pin 9 | OV2640 at I2C **0x30**. Runs on 3.3 V as wired. SPI tested OK at 1.5–8 MHz (fails at exactly 1 MHz, not investigated) |
+| GY-521 (MPU-6050) | **I2C6** (own bus, `dtoverlay=i2c6` in config.txt) | SDA GPIO22/15, SCL GPIO23/16. VCC pin 1 (3.3 V), GND pin 6 | **0x68** (AD0 low), `/dev/i2c-6`. Relies on the breakout's own pull-ups (3.3 V). Moved off I2C1 on Nov 25, 2026 so it never shares wires with the camera |
+| Passive buzzer **module** (3 pins: VCC / I/O / GND) | Hardware PWM0 | I/O → GPIO18 / pin 12. VCC 3.3 V, GND pin 14 | The module has its own transistor and sounds when I/O is **low** (active-low). On 5 V it was quiet; 3.3 V is loudest. Loudest near 4.5 kHz. Needs `dtoverlay=pwm,pin=18,func=2` |
+| Cancel button | GPIO input | GPIO17 / pin 11 to GND (pin 25), internal pull-up. A move to GPIO26 / pin 37 + GND pin 39 was being tried on Nov 26, 2026: check the real wiring | Debounce in software (~30 ms) |
 | Power bank | USB-C into the Pi | — | Must supply 5.1 V at 3 A |
 
-There is no I2C address clash between the camera (0x30) and the IMU (0x68).
+The camera (0x30) has I2C1 to itself; the IMU (0x68) is on I2C6.
 
 ---
 
@@ -147,7 +147,7 @@ One owner of the buzzer. It arbitrates by **priority** (highest wins):
 | 5 | Obstacle **Near** | Continuous tone |
 | 6 | Obstacle **Mid** | 5 beeps/s |
 | 7 | Obstacle **Far** | 2 beeps/s |
-| — | Side | Pitch: LEFT ≈ 1.5 kHz, RIGHT ≈ 2.5 kHz, CENTRE ≈ 2.0 kHz (proposed) |
+| — | Side | Pitch: LEFT 1.5 kHz, CENTRE 4.5 kHz, RIGHT 5.5 kHz (picked by ear on Nov 25, 2026; the current buzzer module is loudest near 4.5 kHz and faint at 2–2.5 kHz). Still to be confirmed in Inv-5: high pitches fade first with age-related hearing loss |
 | — | Ready | Rising tune when boot checks pass |
 | — | No network | Short tone at each failed connectivity check |
 
@@ -243,6 +243,42 @@ Every requirement needs evidence, so the code must make testing easy:
 ## 10. Rules for Claude Code
 - Write C++17 that builds with `cmake` on Raspberry Pi OS (64-bit). Keep hardware access behind driver interfaces so the logic can be unit-tested on a laptop.
 - **Never** write camera frames to disk or the network. **Never** commit `config/cane.toml`, tokens, or Wi-Fi passwords.
+  - Exception (Nov 23, 2026): `tools/cam_view` may save or stream frames for **bench testing only**. It must stay a separate tool, never linked into `smartcane`, and images must never be committed (`*.jpg` is gitignored).
 - Put every tunable (thresholds, zone edges, pitches, timings, `H_real`, `f_px`) in config, not in the code.
 - Don't add new hardware or change a locked decision (§2) without asking.
 - The team is new to git workflows. Use small commits with clear messages, and a feature branch per module.
+
+---
+
+## 11. Current state (updated Nov 26, 2026)
+
+So a teammate (or their Claude) can pick up where we left off. Wi-Fi names, passwords and SSH keys are deliberately **not** here.
+
+**Done and tested on the Pi** (branch `feature/test-tools`):
+| Part | Code | How to test |
+|---|---|---|
+| Camera | `src/drivers/camera_arducam.*`, `ov2640_regs.h` (ArduCAM MIT tables) | `./build/cam_check` (I2C chip ID 0x2642 + SPI read-back), `./build/cam_view` (bench MJPEG on :8080) |
+| IMU | `src/drivers/imu_mpu6050.*` on `/dev/i2c-6` | `/usr/sbin/i2cdetect -y 6` shows 68, then `./build/imu_logger --live` (or `> imu.csv`) |
+| Buzzer + tones | `src/drivers/buzzer_pwm.*`, `src/alert/tones.*` | `./build/tone_demo` (or `tone_demo sides far mid near`) |
+| Button | no driver yet | `gpiomon --bias=pull-up --debounce-period=30ms --edges=both GPIO17` |
+| Unit tests | `tests/` | `ctest --test-dir build` (also runs on a laptop) |
+
+**Build on the Pi:** `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4`
+
+**Pi setup** (fresh Raspberry Pi OS Trixie): enable I2C and SPI (`sudo raspi-config nonint do_i2c 0`, `do_spi 0`), and add to `/boot/firmware/config.txt`:
+```
+dtoverlay=pwm,pin=18,func=2
+dtoverlay=i2c6
+```
+Packages: `cmake g++ i2c-tools gpiod`. The Pi's hostname is `smartcane`.
+
+**Not started yet (in rough order):** button driver + 3-press counting, fall state machine (§5.4, `src/main.cpp` has a TODO), alert manager arbitration, config reader (tunables are still in code, marked `shortcut:`), Telegram notifier, fault monitor, people detector + distance, systemd service.
+
+**Gotchas found on the bench:**
+- The first IMU read after wake was all zeros (looks like free fall). `init()` now waits 100 ms.
+- At rest |a| reads 0.87–1.02 g depending on orientation, and gyro bias is about +1.4/−1.5/−3.4 °/s. Per-axis offset calibration is needed before Inv-2 thresholds mean anything.
+- The OV2640 talks SCCB: register reads are a write then a separate read (no repeated start).
+- Camera capture reads the FIFO one byte at a time: a VGA frame takes ~1.8 s. Burst reads (0x3C) are needed for ≥5 fps.
+- The buzzer module is active-low, but GPIO18 rests low after boot. The driver should hold the pin high when silent (TODO).
+- `vcgencmd get_throttled` must read `0x0`. `0x50000` means it was under-voltage at some point since boot. Laptop USB and 3×AA packs can't power the Pi 4; use a wall charger or a 5 V / 3 A power bank.
+- `i2cdetect` is at `/usr/sbin/i2cdetect` (not on a plain SSH PATH).
