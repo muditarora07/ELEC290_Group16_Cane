@@ -25,9 +25,10 @@ inline ImuSample imu_convert(const uint8_t raw[14]) {
     return s;
 }
 
+// The IMU has its own bus (dtoverlay=i2c6, GPIO22/23) so it never shares wires with the camera on bus 1.
 class Mpu6050 {
 public:
-    explicit Mpu6050(const char* bus = "/dev/i2c-1", uint8_t addr = 0x68) : bus_(bus), addr_(addr) {}
+    explicit Mpu6050(const char* bus = "/dev/i2c-6", uint8_t addr = 0x68) : bus_(bus), addr_(addr) {}
     ~Mpu6050();
 
     bool init();                // wake the chip and set ranges; false on any I2C error

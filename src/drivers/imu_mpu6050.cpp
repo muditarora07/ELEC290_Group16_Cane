@@ -4,7 +4,9 @@
 #include <linux/i2c-dev.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 
 namespace {
 constexpr uint8_t REG_SMPLRT_DIV = 0x19;
@@ -39,11 +41,15 @@ bool Mpu6050::init() {
     if (!read_regs(REG_WHO_AM_I, &who, 1)) return false;
     std::fprintf(stderr, "imu: WHO_AM_I=0x%02X\n", who);  // 0x68 on genuine parts; some clones differ. stderr keeps CSV output clean
 
-    return write_reg(REG_PWR_MGMT_1, 0x01)      // wake, PLL on gyro X clock
+    bool ok = write_reg(REG_PWR_MGMT_1, 0x01)   // wake, PLL on gyro X clock
         && write_reg(REG_CONFIG, 0x03)          // DLPF ~44 Hz, gives 1 kHz internal rate
         && write_reg(REG_SMPLRT_DIV, 9)         // 1 kHz / (1+9) = 100 Hz
         && write_reg(REG_GYRO_CONFIG, 0x08)     // +-500 dps
         && write_reg(REG_ACCEL_CONFIG, 0x18);   // +-16 g
+    // Right after wake the data registers read all zeros (0 g looks like free fall) and the gyro
+    // PLL is still settling, so wait before the first read. Measured on the Pi: sample 1 was 0,0,0.
+    if (ok) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    return ok;
 }
 
 bool Mpu6050::read(ImuSample& out) {
