@@ -1,0 +1,19 @@
+# Starts the cane at boot and restarts it if it crashes (CLAUDE.md 5.7). Install on the Pi:
+#   sudo cp systemd/smartcane.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now smartcane
+# Logs: journalctl -u smartcane -f
+# Stop it before running tone_demo, imu_logger or gpiomon, which need the same hardware:
+#   sudo systemctl stop smartcane
+[Unit]
+Description=Smart walking cane (ELEC 290 Team 16)
+After=network.target
+
+[Service]
+User=elec290team16
+WorkingDirectory=/home/elec290team16/smartcane
+ExecStart=/home/elec290team16/smartcane/build/smartcane --config /home/elec290team16/smartcane/config/cane.toml
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

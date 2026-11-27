@@ -7,20 +7,35 @@ add_compile_options(-Wall -Wextra)
 
 include_directories(src)
 
-# Hardware code needs Linux i2c-dev, so the app only builds on the Pi (or any Linux box).
+# Pure logic, no hardware: builds anywhere so the tests run on a laptop.
+add_library(cane_logic STATIC
+  src/fall/fall_state_machine.cpp
+  src/alert/tones.cpp
+  src/util/config.cpp
+  src/util/log.cpp)
+
+# Hardware code needs Linux i2c-dev, spidev, sysfs PWM and the GPIO char device, so it builds on the Pi.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  add_executable(smartcane src/main.cpp src/drivers/imu_mpu6050.cpp)
+  find_package(Threads REQUIRED)
+  add_executable(smartcane
+    src/main.cpp
+    src/drivers/imu_mpu6050.cpp
+    src/drivers/buzzer_pwm.cpp
+    src/drivers/button.cpp
+    src/alert/alert_manager.cpp
+    src/net/telegram_notifier.cpp)
+  target_link_libraries(smartcane cane_logic Threads::Threads)
+
   add_executable(imu_logger tools/imu_logger.cpp src/drivers/imu_mpu6050.cpp)
   add_executable(cam_check tools/cam_check.cpp)
-  add_executable(cam_view tools/cam_view.cpp src/drivers/camera_arducam.cpp)  # bench testing only
+  add_executable(cam_view tools/cam_view.cpp src/drivers/camera_arducam.cpp)  # bench testing only, never in smartcane
   add_executable(tone_demo tools/tone_demo.cpp src/drivers/buzzer_pwm.cpp src/alert/tones.cpp)
 endif()
 
 enable_testing()
-add_executable(test_imu_convert tests/test_imu_convert.cpp)
-target_compile_options(test_imu_convert PRIVATE -UNDEBUG)  # keep asserts in Release builds
-add_test(NAME imu_convert COMMAND test_imu_convert)
-
-add_executable(test_tones tests/test_tones.cpp src/alert/tones.cpp)
-target_compile_options(test_tones PRIVATE -UNDEBUG)
-add_test(NAME tones COMMAND test_tones)
+foreach(t imu_convert tones fall_state_machine runtime_logic)
+  add_executable(test_${t} tests/test_${t}.cpp)
+  target_link_libraries(test_${t} cane_logic)
+  target_compile_options(test_${t} PRIVATE -UNDEBUG)  # keep asserts in Release builds
+  add_test(NAME ${t} COMMAND test_${t})
+endforeach()

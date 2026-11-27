@@ -32,6 +32,8 @@ bool Mpu6050::read_regs(uint8_t reg, uint8_t* buf, int len) {
 }
 
 bool Mpu6050::init() {
+    if (fd_ >= 0) close(fd_);  // init() is also the retry after an IMU fault
+    consecutive_failures_ = 0;
     fd_ = open(bus_, O_RDWR);
     if (fd_ < 0 || ioctl(fd_, I2C_SLAVE, addr_) < 0) {
         perror("imu: open/ioctl");

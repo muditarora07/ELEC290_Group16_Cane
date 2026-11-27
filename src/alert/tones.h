@@ -28,6 +28,7 @@ TonePattern obstacle_near(int side_hz);           // priority 5: continuous
 TonePattern obstacle_mid(int side_hz);            // priority 6: 5 beeps/s
 TonePattern obstacle_far(int side_hz);            // priority 7: 2 beeps/s
 TonePattern no_network(const TonePitches& p);     // one short tone per failed check
+TonePattern cancelled(const TonePitches& p);      // B,B,B: fall alert cancelled or acknowledged (feature/pi-buzzer TripleAck)
 
 int cycle_ms(const TonePattern& t);
 }  // namespace tones

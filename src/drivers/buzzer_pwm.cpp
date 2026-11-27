@@ -33,14 +33,16 @@ bool BuzzerPwm::init() {
 
 bool BuzzerPwm::play(int hz) {
     if (hz == current_hz_) return true;
-    if (hz <= 0) {
+    if (hz <= 0 && !active_low_) {
         current_hz_ = 0;
         return write_value("enable", 0);
     }
-    const long period_ns = 1000000000L / hz;
+    // Silence on an active-low module: 100% duty holds the pin high. Otherwise a 50% square wave.
+    const long period_ns = hz > 0 ? 1000000000L / hz : 1000000L;
+    const long duty_ns = hz > 0 ? period_ns / 2 : period_ns;
     // Duty must never exceed the period, so zero it before changing the period.
     bool ok = write_value("enable", 0) && write_value("duty_cycle", 0) && write_value("period", period_ns) &&
-              write_value("duty_cycle", period_ns / 2) && write_value("enable", 1);
-    current_hz_ = ok ? hz : -1;
+              write_value("duty_cycle", duty_ns) && write_value("enable", 1);
+    current_hz_ = ok ? (hz > 0 ? hz : 0) : -1;
     return ok;
 }

@@ -24,6 +24,10 @@ TonePattern obstacle_far(int side_hz) { return {{side_hz, 100}, {0, 400}}; }
 
 TonePattern no_network(const TonePitches& p) { return {{p.centre, 80}, {0, 920}}; }
 
+TonePattern cancelled(const TonePitches& p) {
+    return {{p.centre, 110}, {0, 90}, {p.centre, 110}, {0, 90}, {p.centre, 110}, {0, 300}};
+}
+
 int cycle_ms(const TonePattern& t) {
     int total = 0;
     for (const auto& s : t) total += s.ms;

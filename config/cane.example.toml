@@ -1,0 +1,43 @@
+# Smart cane settings. Copy to config/cane.toml (gitignored) and fill in the Telegram part:
+#   cp config/cane.example.toml config/cane.toml
+# Every value here is a starting point. Inv-2 tunes [fall], Inv-5 tunes [buzzer].
+# A missing key keeps the built-in default; an unknown key (typo) is reported in the log at boot.
+
+[fall]
+evaluation_ms = 1000          # how long to learn the baseline after boot
+filter_size = 5               # moving-average length (samples at 100 Hz)
+stationary_window_ms = 2000   # NORMAL_WALKING <-> STATIONARY decision window
+stationary_range_g = 0.05     # |a| range below this over a window = stationary
+midfall_margin_g = 0.5        # filtered |a| above baseline peak + this = MID_FALL
+freefall_g = 0.4              # raw |a| below this = MID_FALL (free fall)
+midfall_timeout_ms = 1000     # MID_FALL with no impact this long = false trigger
+impact_g = 2.5                # raw |a| above this = IMPACT
+impact_settle_ms = 500        # wait for bouncing to stop before checking stillness
+still_ms = 2000               # how long it must lie still after impact (STILL_S)
+still_range_g = 0.05          # |a| range allowed while still
+still_gyro_dps = 15           # gyro magnitude allowed while still
+prompt_window_ms = 15000      # cancel window (D-7)
+cancel_presses = 3            # presses anywhere in the window that cancel (D-7)
+
+[button]
+gpio = 26                     # BCM number. 26 = pin 37 (GND on pin 39)
+debounce_ms = 30
+hold_ms = 3000                # hold this long to acknowledge a running alarm
+
+[buzzer]
+active_low = true             # our 3-pin module sounds when its pin is low
+left_hz = 1500
+centre_hz = 4500
+right_hz = 5500
+fault_hz = 1000
+
+[imu]
+bus = "/dev/i2c-6"
+
+[network]
+check_s = 60                  # connectivity check period, 0 = off
+
+[telegram]
+token = ""                    # from @BotFather. NEVER commit a real token
+chat_ids = ""                 # comma-separated, e.g. "123456789, 987654321"
+user_name = "the cane user"   # used in the message: "Please check on <user_name>."

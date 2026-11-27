@@ -43,7 +43,7 @@ It does not do navigation, GPS, or emergency-services calls, and it is not a med
 | ArduCAM Mini 2MP | SPI0 (data) + I2C1 (sensor config) | MOSI GPIO10/19, MISO GPIO9/21, SCLK GPIO11/23, CS = CE0 GPIO8/24. SDA GPIO2/3, SCL GPIO3/5. VCC pin 17 (3.3 V), GND pin 9 | OV2640 at I2C **0x30**. Runs on 3.3 V as wired. SPI tested OK at 1.5–8 MHz (fails at exactly 1 MHz, not investigated) |
 | GY-521 (MPU-6050) | **I2C6** (own bus, `dtoverlay=i2c6` in config.txt) | SDA GPIO22/15, SCL GPIO23/16. VCC pin 1 (3.3 V), GND pin 6 | **0x68** (AD0 low), `/dev/i2c-6`. Relies on the breakout's own pull-ups (3.3 V). Moved off I2C1 on Nov 25, 2026 so it never shares wires with the camera |
 | Passive buzzer **module** (3 pins: VCC / I/O / GND) | Hardware PWM0 | I/O → GPIO18 / pin 12. VCC 3.3 V, GND pin 14 | The module has its own transistor and sounds when I/O is **low** (active-low). On 5 V it was quiet; 3.3 V is loudest. Loudest near 4.5 kHz. Needs `dtoverlay=pwm,pin=18,func=2` |
-| Cancel button | GPIO input | GPIO17 / pin 11 to GND (pin 25), internal pull-up. A move to GPIO26 / pin 37 + GND pin 39 was being tried on Nov 26, 2026: check the real wiring | Debounce in software (~30 ms) |
+| Cancel button | GPIO input | GPIO26 / pin 37 to GND (pin 39), internal pull-up. Moved from GPIO17 / pin 11 on Nov 26, 2026 | Debounce in software (~30 ms) |
 | Power bank | USB-C into the Pi | — | Must supply 5.1 V at 3 A |
 
 The camera (0x30) has I2C1 to itself; the IMU (0x68) is on I2C6.
@@ -254,13 +254,14 @@ Every requirement needs evidence, so the code must make testing easy:
 
 So a teammate (or their Claude) can pick up where we left off. Wi-Fi names, passwords and SSH keys are deliberately **not** here.
 
-**Done and tested on the Pi** (branch `feature/test-tools`):
+**Done and tested on the Pi** (branch `feature/runtime`, which includes `main` and `feature/test-tools`):
 | Part | Code | How to test |
 |---|---|---|
 | Camera | `src/drivers/camera_arducam.*`, `ov2640_regs.h` (ArduCAM MIT tables) | `./build/cam_check` (I2C chip ID 0x2642 + SPI read-back), `./build/cam_view` (bench MJPEG on :8080) |
 | IMU | `src/drivers/imu_mpu6050.*` on `/dev/i2c-6` | `/usr/sbin/i2cdetect -y 6` shows 68, then `./build/imu_logger --live` (or `> imu.csv`) |
 | Buzzer + tones | `src/drivers/buzzer_pwm.*`, `src/alert/tones.*` | `./build/tone_demo` (or `tone_demo sides far mid near`) |
-| Button | no driver yet | `gpiomon --bias=pull-up --debounce-period=30ms --edges=both GPIO17` |
+| Button | `src/drivers/button.*` (GPIO char device, kernel debounce; press vs 3 s hold from `pushbutton.cpp`) | `gpiomon --bias=pull-up --debounce-period=30ms --edges=both GPIO26` (stop `smartcane` first) |
+| **Full runtime** | `src/main.cpp`, `src/fall/fall_state_machine.*`, `src/alert/alert_manager.*`, `src/net/telegram_notifier.*`, `src/util/{config,log}.*` | `./build/smartcane` (reads `config/cane.toml`; defaults if missing). One log line per event: `STATE`, `BUTTON`, `FAULT`, `TELEGRAM`, `NETWORK`, `POWER` |
 | Unit tests | `tests/` | `ctest --test-dir build` (also runs on a laptop) |
 
 **Build on the Pi:** `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4`
@@ -270,15 +271,25 @@ So a teammate (or their Claude) can pick up where we left off. Wi-Fi names, pass
 dtoverlay=pwm,pin=18,func=2
 dtoverlay=i2c6
 ```
-Packages: `cmake g++ i2c-tools gpiod`. The Pi's hostname is `smartcane`.
+Packages: `cmake g++ i2c-tools gpiod curl`. Copy `config/cane.example.toml` to `config/cane.toml` (gitignored) and fill in Telegram. The Pi's hostname is `smartcane`.
 
-**Not started yet (in rough order):** button driver + 3-press counting, fall state machine (§5.4, `src/main.cpp` has a TODO), alert manager arbitration, config reader (tunables are still in code, marked `shortcut:`), Telegram notifier, fault monitor, people detector + distance, systemd service.
+**How the runtime works:** one 100 Hz loop reads the IMU and button and drives `FallStateMachine`. `AlertManager` (own thread) owns the buzzer and plays the highest-priority alert. `TelegramNotifier` (own thread) sends through the `curl` program with the token on stdin (no libcurl needed), retrying every 5 s. The teammates' Arduino-style logic in `firmware/cane_main/` (evaluation-period averages, stationary window, fall test, impact switch, push button) was ported into `FallStateMachine` and `ButtonClassifier`; `firmware/` is kept as their reference.
+
+**State flow** (`src/fall/fall_state_machine.h`): INITIALIZATION → EVALUATION_PERIOD (baseline pitch/roll/peak |a|, 1 s) → NORMAL_WALKING ⇄ STATIONARY → MID_FALL (free fall or |a| above baseline peak + margin) → IMPACT (raw |a| > impact_g; also directly from walking/stationary) → STATIONARY_POST_IMPACT (still for still_ms) → EMERGENCY_TIMEOUT (15 s prompt, 3 presses anywhere cancel) → EMERGENCY (siren + Telegram, **3 s hold acknowledges**). Backward steps: MID_FALL with no impact in 1 s, motion after impact, cancel and acknowledge all return to NORMAL_WALKING. IMU lost → INITIALIZATION (fall detection off, retried every 1 s, then a new EVALUATION_PERIOD); an open prompt or alarm keeps running without the IMU.
+
+**Decisions made in the runtime, for the team to confirm:**
+- A **3 s hold** acknowledges a running alarm (CLAUDE.md §5.4 only says "user acknowledges / reset"). A short "acknowledged" Telegram follows.
+- D-7 is implemented as written: presses count anywhere in the 15 s window. `pushbutton.cpp`'s quick-triple (400 ms gaps) is not used for cancelling.
+- `stationary_range_g = 0.05` assumes the teammates' 0.05 was in g (their impact threshold was in m/s²).
+- Under-voltage plays the low-battery pattern but does **not** shut down yet (needs root).
+
+**Not started yet (in rough order):** Inv-2 tuning of `[fall]` (a cane tap above 2.5 g followed by standing still for 2 s will currently prompt), run-time battery counter, people detector + distance (camera is not in the runtime yet), install `systemd/smartcane.service` on the Pi.
 
 **Gotchas found on the bench:**
 - The first IMU read after wake was all zeros (looks like free fall). `init()` now waits 100 ms.
 - At rest |a| reads 0.87–1.02 g depending on orientation, and gyro bias is about +1.4/−1.5/−3.4 °/s. Per-axis offset calibration is needed before Inv-2 thresholds mean anything.
 - The OV2640 talks SCCB: register reads are a write then a separate read (no repeated start).
 - Camera capture reads the FIFO one byte at a time: a VGA frame takes ~1.8 s. Burst reads (0x3C) are needed for ≥5 fps.
-- The buzzer module is active-low, but GPIO18 rests low after boot. The driver should hold the pin high when silent (TODO).
+- The buzzer module is active-low, and GPIO18 rests low after boot. `BuzzerPwm` now holds the pin high (100% duty) when silent; until a program has run once after boot, the pin is low.
 - `vcgencmd get_throttled` must read `0x0`. `0x50000` means it was under-voltage at some point since boot. Laptop USB and 3×AA packs can't power the Pi 4; use a wall charger or a 5 V / 3 A power bank.
 - `i2cdetect` is at `/usr/sbin/i2cdetect` (not on a plain SSH PATH).
