@@ -6,6 +6,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <thread>
@@ -21,7 +22,8 @@ constexpr uint8_t ARDUCHIP_FIFO = 0x04;
 constexpr uint8_t FIFO_CLEAR_MASK = 0x01;
 constexpr uint8_t FIFO_START_MASK = 0x02;
 constexpr uint8_t ARDUCHIP_GPIO = 0x07;  // bit 7 resets the CPLD
-constexpr uint8_t SINGLE_FIFO_READ = 0x3D;
+constexpr uint8_t BURST_FIFO_READ = 0x3C;
+constexpr uint32_t BURST_CHUNK = 4095;  // + 1 command byte = spidev's default 4096-byte buffer
 constexpr uint8_t ARDUCHIP_TRIG = 0x41;
 constexpr uint8_t CAP_DONE_MASK = 0x08;
 constexpr uint8_t FIFO_SIZE1 = 0x42, FIFO_SIZE2 = 0x43, FIFO_SIZE3 = 0x44;
@@ -118,12 +120,23 @@ bool ArduCam::capture(std::vector<uint8_t>& jpeg) {
         return false;
     }
 
-    // shortcut: one SPI transfer per byte (~1 s for a VGA frame); switch to burst reads (0x3C) for the 10 fps pipeline.
+    // Burst reads: one command byte, then up to 4095 data bytes per transfer. A new burst command carries on
+    // from the FIFO read pointer, and this board sends no dummy byte (checked on Dec 2, 2026 against
+    // byte-by-byte reads of the same frame, across chunk boundaries). ~3 ms for a 320x240 frame at 8 MHz.
     std::vector<uint8_t> raw(len);
-    for (uint32_t i = 0; i < len; ++i) {
-        int b = spi_xfer(SINGLE_FIFO_READ, 0x00);
-        if (b < 0) return false;
-        raw[i] = static_cast<uint8_t>(b);
+    std::vector<uint8_t> tx(BURST_CHUNK + 1, 0x00), rx(BURST_CHUNK + 1);
+    tx[0] = BURST_FIFO_READ;
+    for (uint32_t got = 0; got < len;) {
+        const uint32_t n = std::min(BURST_CHUNK, len - got);
+        spi_ioc_transfer t{};
+        t.tx_buf = reinterpret_cast<uintptr_t>(tx.data());
+        t.rx_buf = reinterpret_cast<uintptr_t>(rx.data());
+        t.len = n + 1;
+        t.speed_hz = spi_hz_;
+        t.bits_per_word = 8;
+        if (ioctl(spi_fd_, SPI_IOC_MESSAGE(1), &t) < 0) return false;
+        std::copy(rx.begin() + 1, rx.begin() + 1 + n, raw.begin() + got);
+        got += n;
     }
     reg_write(ARDUCHIP_FIFO, FIFO_CLEAR_MASK);
 
