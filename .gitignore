@@ -19,3 +19,5 @@ config/cane.toml
 # Camera test pictures (D-12): never commit
 *.jpg
 *.jpeg
+# Downloaded detector models (see CLAUDE.md 11)
+models/

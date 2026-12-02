@@ -22,6 +22,10 @@ int main() {
     {   // Arbitration follows CLAUDE.md 5.5 priority order.
         AlertFlags on{};
         assert(choose_sound(on, false).alert == -1);
+        on[static_cast<int>(Alert::ObstacleFar)] = true;
+        assert(choose_sound(on, false).alert == static_cast<int>(Alert::ObstacleFar));
+        on[static_cast<int>(Alert::ObstacleNear)] = true;
+        assert(choose_sound(on, false).alert == static_cast<int>(Alert::ObstacleNear));
         on[static_cast<int>(Alert::LowBattery)] = true;
         on[static_cast<int>(Alert::Fault)] = true;
         assert(choose_sound(on, false).alert == static_cast<int>(Alert::Fault));

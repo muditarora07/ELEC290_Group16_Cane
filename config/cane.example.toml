@@ -31,6 +31,29 @@ centre_hz = 4500
 right_hz = 5500
 fault_hz = 1000
 
+[vision]
+enabled = true
+detector = "nanodet"          # "nanodet" (any of 80 object types, ~170 ms/frame), "face" (fast, people facing the camera only), "upperbody", "hog"
+model = "models/nanodet_2022nov.onnx"   # nanodet: OpenCV model zoo file, see CLAUDE.md 11 for the download
+min_score = 0.35              # nanodet: lower finds more, with more false alerts
+object_size_m = 0.5           # nanodet: assumed size of non-person objects (rough distance only)
+cascade = "/usr/share/opencv4/haarcascades/haarcascade_frontalface_default.xml"
+f_px = 606                    # measured Dec 2, 2026 (face at 1.0 m = 97 px). Recalibrate: ./build/calibrate_distance --distance 1.0
+person_height_m = 1.7         # used by "hog"
+person_width_m = 0.45         # real width of a person box: 0.45 body (nanodet, upperbody), 0.16 face
+far_m = 2.0
+mid_m = 1.5
+near_m = 0.75
+hysteresis_m = 0.10
+side_band = 0.06              # side keeps its pitch until the object is this far (fraction of width) past a third
+persist_frames = 2            # frames in a row before an obstacle alert starts (RTM-3)
+clear_frames = 2              # empty frames before it stops
+scale = 1.1                   # detector pyramid step: higher = faster, misses more
+min_neighbors = 4             # cascades: higher = fewer false boxes
+min_size_px = 20              # cascades: smallest box searched
+spi_hz = 8000000
+frame_timeout_ms = 1000       # no frame this long = camera fault (RTM-12: tone within 2 s)
+
 [imu]
 bus = "/dev/i2c-6"
 

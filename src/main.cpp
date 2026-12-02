@@ -27,6 +27,11 @@
 #include "net/telegram_notifier.h"
 #include "util/config.h"
 #include "util/log.h"
+#ifdef HAVE_OPENCV
+#include <memory>
+
+#include "vision/pipeline.h"
+#endif
 
 namespace {
 
@@ -153,15 +158,60 @@ int main(int argc, char** argv) {
     if (imu_ok) fsm.start(mono_ms());
     else log_line("FAULT imu init failed on %s, fall detection off, retrying every 1 s", imu_bus.c_str());
 
-    for (const auto& k : cfg.unused_keys()) log_line("CONFIG unknown key '%s' ignored (typo?)", k.c_str());
-
-    // Ready only after every self-check passes (CLAUDE.md 5.7); otherwise the fault tone says something is wrong.
-    const bool all_ok = buzzer_ok && button_ok && imu_ok;
-    alerts.set(Alert::Fault, !all_ok);
-    if (all_ok) {
-        alerts.play_once(tones::ready(pitches));
-        log_line("READY all self-checks passed");
+    // ---- camera + vision (obstacle warning). Without the camera the cane still works as a plain cane.
+    bool camera_fault = false;
+    auto update_fault = [&] { alerts.set(Alert::Fault, !buzzer_ok || !button_ok || !imu_ok || camera_fault); };
+    const int frame_timeout_ms = cfg.integer("vision.frame_timeout_ms", 1000);  // RTM-12: fault tone within 2 s
+#ifdef HAVE_OPENCV
+    std::unique_ptr<VisionPipeline> vision;
+    if (cfg.flag("vision.enabled", true)) {
+        VisionConfig v;
+        v.f_px = cfg.num("vision.f_px", v.f_px);
+        v.person_height_m = cfg.num("vision.person_height_m", v.person_height_m);
+        v.person_width_m = cfg.num("vision.person_width_m", v.person_width_m);
+        v.far_m = cfg.num("vision.far_m", v.far_m);
+        v.mid_m = cfg.num("vision.mid_m", v.mid_m);
+        v.near_m = cfg.num("vision.near_m", v.near_m);
+        v.hysteresis_m = cfg.num("vision.hysteresis_m", v.hysteresis_m);
+        v.side_band = cfg.num("vision.side_band", v.side_band);
+        v.persist_frames = cfg.integer("vision.persist_frames", v.persist_frames);
+        v.clear_frames = cfg.integer("vision.clear_frames", v.clear_frames);
+        DetectorConfig d;
+        d.type = cfg.str("vision.detector", d.type);
+        d.cascade = cfg.str("vision.cascade", d.cascade);
+        d.model = cfg.str("vision.model", d.model);
+        d.min_score = cfg.num("vision.min_score", d.min_score);
+        v.object_size_m = cfg.num("vision.object_size_m", v.object_size_m);
+        d.scale = cfg.num("vision.scale", d.scale);
+        d.min_neighbors = cfg.integer("vision.min_neighbors", d.min_neighbors);
+        d.min_size_px = cfg.integer("vision.min_size_px", d.min_size_px);
+        // A face or upper-body box's height is not the person's height, so those use width only.
+        v.width_only = d.type == "face" || d.type == "upperbody" || d.type == "cascade";
+        vision = std::make_unique<VisionPipeline>(
+            v, d, static_cast<uint32_t>(cfg.integer("vision.spi_hz", 8000000)), [&](const Obstacle& o) {
+                const int hz = o.side == Side::Left ? pitches.left : o.side == Side::Right ? pitches.right : pitches.centre;
+                const Alert a = o.zone == Zone::Near ? Alert::ObstacleNear
+                              : o.zone == Zone::Mid  ? Alert::ObstacleMid
+                              : o.zone == Zone::Far  ? Alert::ObstacleFar
+                                                     : Alert::Count;
+                alerts.set_obstacle(a, hz);
+            });
+        if (!vision->start()) {
+            log_line("FAULT vision: %s", vision->error().c_str());
+            vision.reset();
+            camera_fault = true;
+        }
+    } else {
+        log_line("VISION disabled in config");
     }
+#else
+    log_line("VISION not built: install libopencv-dev on the Pi and rebuild. Obstacle warning is off");
+#endif
+    const uint64_t vision_started = mono_ms();
+
+    for (const auto& k : cfg.unused_keys()) log_line("CONFIG unknown key '%s' ignored (typo?)", k.c_str());
+    update_fault();
+    bool ready_played = false;
 
     using Clock = std::chrono::steady_clock;
     auto next = Clock::now();
@@ -180,7 +230,7 @@ int main(int argc, char** argv) {
                 imu_ok = false;
                 log_line("FAULT imu lost (3 failed reads in a row), fall detection off");
                 fsm.imu_lost(now);
-                alerts.set(Alert::Fault, true);
+                update_fault();
             }
         } else if (now - last_imu_retry >= 1000) {
             last_imu_retry = now;
@@ -188,8 +238,8 @@ int main(int argc, char** argv) {
                 imu_ok = true;
                 log_line("RECOVERED imu back");
                 fsm.start(now);
-                alerts.set(Alert::Fault, !(buzzer_ok && button_ok));
-                alerts.play_once(tones::ready(pitches));
+                update_fault();
+                if (ready_played) alerts.play_once(tones::ready(pitches));
             }
         }
 
@@ -212,6 +262,38 @@ int main(int argc, char** argv) {
 
         fsm.tick(now);
 
+#ifdef HAVE_OPENCV
+        // Camera heartbeat (CLAUDE.md 5.7): no frame for frame_timeout_ms = fault, obstacle warning off.
+        // The first frame gets a few seconds, since the camera needs ~1.2 s to start.
+        if (vision) {
+            const uint64_t last = vision->last_frame_ms();
+            // `last` is stamped by the vision thread and can be a few ms newer than `now`: compare, don't subtract.
+            const bool stale = last == 0 ? now > vision_started + 5000 : now > last + static_cast<uint64_t>(frame_timeout_ms);
+            if (stale != camera_fault) {
+                camera_fault = stale;
+                if (stale) {
+                    log_line("FAULT camera: no frame for %d ms, obstacle warning off (plain cane)", frame_timeout_ms);
+                    alerts.set_obstacle(Alert::Count, 0);
+                } else {
+                    log_line("RECOVERED camera frames again");
+                }
+                update_fault();
+            }
+        }
+        const bool vision_ready = !vision || vision->last_frame_ms() > 0;
+#else
+        const bool vision_ready = true;
+        (void)vision_started;
+        (void)frame_timeout_ms;
+#endif
+
+        // Ready tone once, only after every self-check passes (CLAUDE.md 5.7).
+        if (!ready_played && buzzer_ok && button_ok && imu_ok && !camera_fault && vision_ready) {
+            ready_played = true;
+            alerts.play_once(tones::ready(pitches));
+            log_line("READY all self-checks passed");
+        }
+
         // Power: under-voltage now -> low-battery pattern. Every 5 s; vcgencmd is too slow for every loop.
         if (now - last_power_check >= 5000) {
             last_power_check = now;
@@ -228,6 +310,9 @@ int main(int argc, char** argv) {
     }
 
     log_line("STOP shutting down");
+#ifdef HAVE_OPENCV
+    if (vision) vision->stop();  // before the alert manager, which it feeds
+#endif
     telegram.stop();
     alerts.stop();  // leaves the buzzer silent
     return 0;

@@ -10,9 +10,8 @@
 
 class BuzzerPwm;
 
-// In priority order, highest first (CLAUDE.md 5.5). Obstacle zones slot in after LowBattery once the
-// vision pipeline exists.
-enum class Alert { FallAlarm, FallPrompt, Fault, LowBattery, Count };
+// In priority order, highest first (CLAUDE.md 5.5).
+enum class Alert { FallAlarm, FallPrompt, Fault, LowBattery, ObstacleNear, ObstacleMid, ObstacleFar, Count };
 
 using AlertFlags = std::array<bool, static_cast<int>(Alert::Count)>;
 
@@ -38,6 +37,8 @@ public:
     void start();
     void stop();
     void set(Alert a, bool on);
+    // At most one obstacle zone at a time; zone is ObstacleNear/Mid/Far, or Count for none. side_hz = pitch.
+    void set_obstacle(Alert zone, int side_hz);
     void play_once(TonePattern t);  // replaces any one-shot still waiting
 
 private:
@@ -50,6 +51,7 @@ private:
     std::condition_variable cv_;
     AlertFlags on_{};
     TonePattern one_shot_;
+    int obstacle_hz_ = 0;
     unsigned version_ = 0;  // bumped on every change so a playing pattern knows to give way
     bool stop_ = false;
     std::thread thread_;

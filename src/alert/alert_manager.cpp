@@ -32,6 +32,22 @@ void AlertManager::set(Alert a, bool on) {
     cv_.notify_all();
 }
 
+void AlertManager::set_obstacle(Alert zone, int side_hz) {
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        bool changed = obstacle_hz_ != side_hz;
+        for (Alert a : {Alert::ObstacleNear, Alert::ObstacleMid, Alert::ObstacleFar}) {
+            bool& slot = on_[static_cast<int>(a)];
+            changed |= slot != (a == zone);
+            slot = a == zone;
+        }
+        if (!changed) return;
+        obstacle_hz_ = side_hz;
+        ++version_;
+    }
+    cv_.notify_all();
+}
+
 void AlertManager::play_once(TonePattern t) {
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -47,6 +63,9 @@ TonePattern AlertManager::pattern_for(int alert) const {
         case Alert::FallPrompt: return tones::fall_prompt(p_);
         case Alert::Fault: return tones::fault(p_);
         case Alert::LowBattery: return tones::low_battery(p_);
+        case Alert::ObstacleNear: return tones::obstacle_near(obstacle_hz_);
+        case Alert::ObstacleMid: return tones::obstacle_mid(obstacle_hz_);
+        case Alert::ObstacleFar: return tones::obstacle_far(obstacle_hz_);
         case Alert::Count: break;
     }
     return {};
