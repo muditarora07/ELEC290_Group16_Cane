@@ -250,11 +250,11 @@ Every requirement needs evidence, so the code must make testing easy:
 
 ---
 
-## 11. Current state (updated Nov 26, 2026)
+## 11. Current state (updated Dec 2, 2026)
 
 So a teammate (or their Claude) can pick up where we left off. Wi-Fi names, passwords and SSH keys are deliberately **not** here.
 
-**Done and tested on the Pi** (branch `feature/runtime`, which includes `main` and `feature/test-tools`):
+**Done and tested on the Pi** (branch `feature/vision`, on top of `feature/runtime`, which includes `main` and `feature/test-tools`):
 | Part | Code | How to test |
 |---|---|---|
 | Camera | `src/drivers/camera_arducam.*`, `ov2640_regs.h` (ArduCAM MIT tables) | `./build/cam_check` (I2C chip ID 0x2642 + SPI read-back), `./build/cam_view` (bench MJPEG on :8080) |
@@ -262,6 +262,7 @@ So a teammate (or their Claude) can pick up where we left off. Wi-Fi names, pass
 | Buzzer + tones | `src/drivers/buzzer_pwm.*`, `src/alert/tones.*` | `./build/tone_demo` (or `tone_demo sides far mid near`) |
 | Button | `src/drivers/button.*` (GPIO char device, kernel debounce; press vs 3 s hold from `pushbutton.cpp`) | `gpiomon --bias=pull-up --debounce-period=30ms --edges=both GPIO26` (stop `smartcane` first) |
 | **Full runtime** | `src/main.cpp`, `src/fall/fall_state_machine.*`, `src/alert/alert_manager.*`, `src/net/telegram_notifier.*`, `src/util/{config,log}.*` | `./build/smartcane` (reads `config/cane.toml`; defaults if missing). One log line per event: `STATE`, `BUTTON`, `FAULT`, `TELEGRAM`, `NETWORK`, `POWER` |
+| **Obstacle vision** | `src/vision/{pipeline,person_detector,obstacle_logic}.*`, burst FIFO reads in `camera_arducam.cpp` | `./build/calibrate_distance` (live boxes, distance, side, P; numbers only). `./build/smartcane` logs `FRAME` (P per frame) and `OBSTACLE zone side distance` |
 | Unit tests | `tests/` | `ctest --test-dir build` (also runs on a laptop) |
 
 **Build on the Pi:** `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4`
@@ -271,7 +272,13 @@ So a teammate (or their Claude) can pick up where we left off. Wi-Fi names, pass
 dtoverlay=pwm,pin=18,func=2
 dtoverlay=i2c6
 ```
-Packages: `cmake g++ i2c-tools gpiod curl`. Copy `config/cane.example.toml` to `config/cane.toml` (gitignored) and fill in Telegram. The Pi's hostname is `smartcane`.
+Packages: `cmake g++ i2c-tools gpiod curl libopencv-dev opencv-data` (OpenCV is big: ~1 GB over a hotspot is slow, use home Wi-Fi). Without OpenCV, `smartcane` still builds, minus obstacle warning.
+
+**Obstacle model** (not in git, `models/` is gitignored): download OpenCV's official NanoDet-Plus file (3,800,954 bytes) on the Pi:
+```
+mkdir -p ~/smartcane/models && curl -L -o ~/smartcane/models/nanodet_2022nov.onnx https://github.com/opencv/opencv_zoo/raw/main/models/object_detection_nanodet/object_detection_nanodet_2022nov.onnx
+```
+ Copy `config/cane.example.toml` to `config/cane.toml` (gitignored) and fill in Telegram. The Pi's hostname is `smartcane`.
 
 **How the runtime works:** one 100 Hz loop reads the IMU and button and drives `FallStateMachine`. `AlertManager` (own thread) owns the buzzer and plays the highest-priority alert. `TelegramNotifier` (own thread) sends through the `curl` program with the token on stdin (no libcurl needed), retrying every 5 s. The teammates' Arduino-style logic in `firmware/cane_main/` (evaluation-period averages, stationary window, fall test, impact switch, push button) was ported into `FallStateMachine` and `ButtonClassifier`; `firmware/` is kept as their reference.
 
@@ -283,13 +290,20 @@ Packages: `cmake g++ i2c-tools gpiod curl`. Copy `config/cane.example.toml` to `
 - `stationary_range_g = 0.05` assumes the teammates' 0.05 was in g (their impact threshold was in m/s²).
 - Under-voltage plays the low-battery pattern but does **not** shut down yet (needs root).
 
-**Not started yet (in rough order):** Inv-2 tuning of `[fall]` (a cane tap above 2.5 g followed by standing still for 2 s will currently prompt), run-time battery counter, people detector + distance (camera is not in the runtime yet), install `systemd/smartcane.service` on the Pi.
+**How obstacle vision works:** a camera thread captures 320×240 JPEGs (burst reads, ~3 ms per frame), decodes them in memory (D-12), and runs the detector (`vision.detector`). Every detection is an obstacle; the closest one gives zone (Far/Mid/Near with 10 cm hysteresis) and side (thirds with a 6% dead band so the pitch doesn't flicker). An alert starts after 2 frames in a row and stops after 3 empty frames. No frame for 1 s = camera fault. Distance: people use the closer of height (1.7 m) and width (0.45 m) estimates; other objects assume `object_size_m` (0.5 m), so their distance is rough (open issue 2).
+
+**Vision measurements (Dec 2, 2026):**
+- The lens is narrow: **f_px = 606** at 320×240 (face 97 px wide at 1.0 m), about 30° across. At 1–2 m a person fills the frame, so whole-body/upper-body detectors fail: HOG 0/83 frames, upper body 0/83, face 66/83 (facing the camera only).
+- **NanoDet** (default) found a plant/chair at ~1.3 m in 95/99 frames, from any angle, but takes **~174 ms per frame (~4.7 fps)**, over the 89 ms budget in §6. Alerts lag ~0.3–0.45 s, so **RTM-5 (200 ms) fails: raise with the team.** Its fixed 416×416 input can't be shrunk. `detector = "face"` is the fast fallback (15–40 ms) but only sees faces.
+- **Team decision needed:** the team asked for obstacles in general, not people first. That changes D-5's order (people required, generic obstacles stretch).
+
+**Not started yet (in rough order):** fix the IMU hang (a stuck I2C read on bus 6 freezes the main loop: no fall detection and no fault tone; move IMU reads to their own thread), Inv-2 tuning of `[fall]` (a cane tap above 2.5 g followed by standing still for 2 s will currently prompt), confirm side pitch stability by ear, run-time battery counter, `tools/latency_probe`, install `systemd/smartcane.service` on the Pi.
 
 **Gotchas found on the bench:**
 - The first IMU read after wake was all zeros (looks like free fall). `init()` now waits 100 ms.
 - At rest |a| reads 0.87–1.02 g depending on orientation, and gyro bias is about +1.4/−1.5/−3.4 °/s. Per-axis offset calibration is needed before Inv-2 thresholds mean anything.
 - The OV2640 talks SCCB: register reads are a write then a separate read (no repeated start).
-- Camera capture reads the FIFO one byte at a time: a VGA frame takes ~1.8 s. Burst reads (0x3C) are needed for ≥5 fps.
+- Burst FIFO reads (0x3C) work on this board with **no dummy byte**, in 4095-byte chunks (spidev's 4096-byte buffer), checked against byte-by-byte reads of the same frame. A 320×240 frame is ~3 KB and reads in ~3 ms at 8 MHz.
 - The buzzer module is active-low, and GPIO18 rests low after boot. `BuzzerPwm` now holds the pin high (100% duty) when silent; until a program has run once after boot, the pin is low.
 - `vcgencmd get_throttled` must read `0x0`. `0x50000` means it was under-voltage at some point since boot. Laptop USB and 3×AA packs can't power the Pi 4; use a wall charger or a 5 V / 3 A power bank.
 - `i2cdetect` is at `/usr/sbin/i2cdetect` (not on a plain SSH PATH).
